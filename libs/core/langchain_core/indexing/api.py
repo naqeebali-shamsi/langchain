@@ -157,19 +157,29 @@ class IndexingException(LangChainException):
 def _calculate_hash(
     text: str, algorithm: Literal["sha1", "sha256", "sha512", "blake2b"]
 ) -> str:
-    """Return a hexadecimal digest of *text* using *algorithm*."""
+    """Hash *text* with *algorithm* and return the digest wrapped in a UUID string.
+
+    The raw hexadecimal digest is folded into a deterministic UUID via
+    ``uuid.uuid5`` so that the returned value is a valid UUID for every supported
+    algorithm. This matters because the result is used directly as the document
+    ``id`` in :func:`_get_document_with_hash`, and some vector stores (e.g. Qdrant)
+    reject ids that are not valid UUIDs. Previously only ``"sha1"`` was wrapped,
+    so ``"sha256"``, ``"sha512"`` and ``"blake2b"`` produced raw hexdigests that
+    those stores rejected.
+    """
     if algorithm == "sha1":
-        # Calculate the SHA-1 hash and return it as a UUID.
         digest = hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
-        return str(uuid.uuid5(NAMESPACE_UUID, digest))
-    if algorithm == "blake2b":
-        return hashlib.blake2b(text.encode("utf-8")).hexdigest()
-    if algorithm == "sha256":
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
-    if algorithm == "sha512":
-        return hashlib.sha512(text.encode("utf-8")).hexdigest()
-    msg = f"Unsupported hashing algorithm: {algorithm}"  # type: ignore[unreachable]
-    raise ValueError(msg)
+    elif algorithm == "blake2b":
+        digest = hashlib.blake2b(text.encode("utf-8")).hexdigest()
+    elif algorithm == "sha256":
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    elif algorithm == "sha512":
+        digest = hashlib.sha512(text.encode("utf-8")).hexdigest()
+    else:
+        msg = f"Unsupported hashing algorithm: {algorithm}"  # type: ignore[unreachable]
+        raise ValueError(msg)
+    # Fold the digest into a deterministic UUID so the id is always a valid UUID.
+    return str(uuid.uuid5(NAMESPACE_UUID, digest))
 
 
 def _get_document_with_hash(

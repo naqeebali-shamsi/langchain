@@ -1,4 +1,7 @@
+import uuid
 from typing import Literal
+
+import pytest
 
 from langchain_core.documents import Document
 from langchain_core.indexing.api import _get_document_with_hash
@@ -49,6 +52,34 @@ def test_hashing() -> None:
             document, key_encoder=key_encoder
         )
         assert different_hashed_document.id != hashed_document.id
+
+
+@pytest.mark.parametrize(
+    "key_encoder",
+    ["sha1", "sha256", "sha512", "blake2b"],
+)
+def test_hashed_document_id_is_valid_uuid(
+    key_encoder: Literal["sha1", "sha256", "sha512", "blake2b"],
+) -> None:
+    """The assigned id must be a valid UUID for every built-in key encoder.
+
+    Regression test for a bug where "sha256", "sha512" and "blake2b" assigned a
+    raw hexdigest (64/128 chars) as the document id, which vector stores such as
+    Qdrant reject because it is not a valid UUID. Only "sha1" was wrapped in a
+    UUID before.
+    """
+    document = Document(
+        page_content="Lorem ipsum dolor sit amet", metadata={"key": "value"}
+    )
+    hashed_document = _get_document_with_hash(document, key_encoder=key_encoder)
+
+    assert isinstance(hashed_document.id, str)
+    # Must not raise: the id has to be a parseable UUID.
+    assert str(uuid.UUID(hashed_document.id)) == hashed_document.id
+
+    # The id must be deterministic across calls.
+    again = _get_document_with_hash(document, key_encoder=key_encoder)
+    assert again.id == hashed_document.id
 
 
 def test_hashing_custom_key_encoder() -> None:
